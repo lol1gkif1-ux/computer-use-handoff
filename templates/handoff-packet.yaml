@@ -1,0 +1,124 @@
+# ============================================================================
+# CUHP v1.0 — Handoff Packet
+# ============================================================================
+# One bounded task, handed from an agent that cannot reach the target to an
+# agent that can control a screen. Fill this in; delete the comments when you
+# paste it into a prompt (they are for the author, not the executor).
+#
+# Rules that matter more than the field list (PROTOCOL.md §4.2):
+#   P1 one goal           — two goals is two packets
+#   P2 observable success — a stranger could check it from a screenshot
+#   P3 closed authority   — anything not listed is NOT authorised
+#   P4 secrets by handle  — never a password, OTP or card number in this file
+#   P5 caps are numbers   — money without max_amount is not an authorisation
+# ============================================================================
+
+cuhp: "1.0"                       # protocol version; do not change per task
+
+task_id: "2026-01-01-example-001" # stable id, echoed in the receipt, used to resume
+created_at: "2026-01-01T09:00:00+09:00"
+
+# --- What and where ---------------------------------------------------------
+goal: >
+  One sentence describing the END STATE, in the user's terms.
+  Bad:  "click through the renewal flow"
+  Good: "The 2026 subscription is renewed on the existing plan and the account
+         page shows 'Active until 2027-01-01'."
+
+target:
+  url: "https://portal.example.org/"     # exact entry point, not a search engine
+  app: null                              # only for desktop apps, e.g. "Acme Desktop 4.2"
+  identity: "the user's personal account" # which account/role, never the credential
+  locale: "ko-KR"
+  timezone: "Asia/Seoul"
+
+# --- Why it is being handed off --------------------------------------------
+# Name the capability gap (§3). This is what justifies the handoff at all.
+blocker: "Portal requires a client certificate installed on the user's machine."
+
+# --- Context the executor cannot infer -------------------------------------
+context: >
+  Why this matters, what state things are in now, what the user has already
+  tried, and any rule that changes how the site behaves. Facts only — anything
+  you did not verify belongs in `assumptions`.
+
+# --- Inputs ----------------------------------------------------------------
+# Secrets are referenced by handle. The value never enters the packet.
+inputs:
+  - kind: file
+    label: "signed authorization form"
+    path: "inputs/authorization-2026.pdf"
+  - kind: secret_ref
+    label: "portal login"
+    ref: "secret://profile/portal-login"   # resolved by the executor's own store
+  - kind: code
+    label: "one-time code, if the user supplies it during the run"
+    value: null
+  - kind: session
+    label: "signed-in browser session, if one is already established"
+    value: null
+
+# --- What may be done WITHOUT asking (P3) -----------------------------------
+# Navigation, reading, form filling, and preparing a cart/draft are assumed if
+# the goal needs them — list anything beyond that, and any money with a cap.
+authorized_actions:
+  - action: "sign in using the user's own certificate on their device"
+  - action: "navigate and read any page under target.url needed for the goal"
+  - action: "fill the renewal form with the values in `inputs` and the plan below"
+  - action: "download the confirmation document"
+  # Money, if authorised at all, must be capped:
+  # - action: "pay the renewal fee"
+  #   max_amount: 120000
+  #   currency: "KRW"
+  #   scope: "this renewal only, one charge, no additional options"
+
+# --- Where it must pause (§6) ----------------------------------------------
+# List every class that could occur. If you leave one out, the executor adds it.
+hard_stops:
+  - "H1 spending money beyond any capped authorisation above"
+  - "H2 irreversible submission (final confirm, filing, contract acceptance)"
+  - "H3 any message sent in the user's name (email, SMS, post, ticket)"
+  - "H4 deleting, cancelling, or overwriting existing data"
+  - "H5 changing password, MFA, recovery address, or contact details"
+  - "H6 any action not listed in authorized_actions"
+
+# --- How success is proven (P2) --------------------------------------------
+# Each criterion needs a checkable observation and the evidence class that
+# satisfies it. E2 status text, E3 reference id/amount, E4 durable artifact.
+success_criteria:
+  - criterion: "The account page shows the plan as 'Active' with an end date of 2027-01-01."
+    evidence_required: E2
+  - criterion: "A payment confirmation with an amount of 120,000 KRW and a transaction id is visible."
+    evidence_required: E3
+  - criterion: "The confirmation document is downloaded and opens as a valid PDF."
+    evidence_required: E4
+
+# --- What must come back ---------------------------------------------------
+return_artifacts:
+  - "the downloaded confirmation PDF"
+  - "the transaction id and the amount actually charged"
+  - "a screenshot of the final account status (mask any account number)"
+
+# --- Limits and fallbacks --------------------------------------------------
+deadline: "2026-01-01T18:00:00+09:00"
+expires_with: "the prepared cart/session is valid for about 2 hours from preparation"
+
+fallback: >
+  If the certificate route is unavailable, the acceptable alternative is to
+  stop and report — do NOT switch to a different payment method or a different
+  account without asking.
+
+# --- Honesty fields (P6) ---------------------------------------------------
+assumptions:
+  - "The plan to renew is the one currently active (not the larger tier)."
+  - "The card on file is the intended payment method."
+
+prior_attempts:
+  - attempt: "origin agent tried the API"
+    result: "no endpoint for renewal; returned 403 on POST"
+
+# --- Anything the executor must not do, beyond the classes above -----------
+prohibited:
+  - "Do not create a new account."
+  - "Do not change the contact email, even if the site prompts for it."
+  - "Do not accept marketing or data-sharing consent to speed things up."
